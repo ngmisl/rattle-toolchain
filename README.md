@@ -66,6 +66,7 @@ scripts/bump        # puts upstream's newest commit into versions.env
 scripts/bootstrap   # a full bootstrap again
 scripts/image
 git commit -am "Rattle $(grep ^RATTLE_COMMIT= versions.env | cut -c15-26)"
+git push && scripts/release
 ```
 
 `scripts/bootstrap --from dist/rattle-<old commit>` rebuilds with the compiler you already have, in about
@@ -86,6 +87,18 @@ then skip the bootstrap:
 podman pull ghcr.io/ngmisl/rattle-toolchain:latest
 RATTLE_IMAGE=ghcr.io/ngmisl/rattle-toolchain:latest scripts/rattle selftest
 ```
+
+## Releasing the compiler
+
+```sh
+git push
+scripts/release     # with GITHUB_TOKEN set, or gh logged in
+```
+
+This makes the GitHub release `rattle-<commit>` at the current commit, with `dist/rattle-<commit>` and
+`dist/provenance-<commit>.txt` attached. It needs `curl` and `jq`, and like `scripts/publish` it refuses a
+compiler rebuilt with `--from`. Others can then skip the bootstrap without a registry: check out the tag,
+download both files into `dist/`, and run `scripts/image`.
 
 ## What to trust
 
@@ -109,6 +122,9 @@ RATTLE_IMAGE=ghcr.io/ngmisl/rattle-toolchain:latest scripts/rattle selftest
   On Btrfs, which Fedora uses by default, make it with `sudo btrfs filesystem mkswapfile --size 16g /swapfile`
   instead, then `sudo swapon /swapfile`.
 - **No output for an hour.** Upstream says a healthy run can be silent that long.
+- **Network errors while building.** `Could not resolve host`, or a download that stalls, means the network
+  dropped. A rerun starts from the layers already built. Behind a VPN that drops out, run the scripts
+  outside it, as in `mullvad-exclude scripts/bootstrap`.
 - **A failed bootstrap.** Upstream's `bootstrap.sh` deletes its stages when it starts, so a new run starts
   over. The log is in `out/<commit>/bootstrap.log`.
 - **Files owned by root.** With Docker, what the container writes in your project belongs to root. Rootless
@@ -127,21 +143,25 @@ RATTLE_IMAGE=ghcr.io/ngmisl/rattle-toolchain:latest scripts/rattle selftest
 | `scripts/rattle` | Runs commands in the image, and makes projects |
 | `scripts/bump` | Moves to upstream's newest commit |
 | `scripts/publish` | Pushes the image to a registry |
+| `scripts/release` | Makes a GitHub release with the compiler and its provenance |
 | `template/` | A starter project |
 
 ## What has been tested
 
-These files were written and tested in a sandbox with 2 cores and 8 GB, which could not reach Docker Hub,
-`sh.rustup.rs` or `releases.bazel.build`. There:
+A full run, in December 2026, on Linux Mint 21.3 (Ubuntu 22.04) with 12 cores, 62.7 GiB and rootless
+Podman 3.4.4:
 
-- the `base` and `source` stages built, on an Ubuntu 24.04 base made locally, and fetched Rattle at the
-  pinned commit;
-- the `toolchain` stage built, with a placeholder compiler and without its Bazel download, and Bazelisk
-  passed its checksum;
-- the scripts pass ShellCheck, and their whole flow ran against stub images.
+- `scripts/bootstrap` took 3 hours 9 minutes, most of it in stages 1 and 2. Stages 4 and 5 were equal byte
+  for byte, and the stages took 7.4 GB in `out/`. The compiler is in the release
+  [`rattle-3237c1496bb7`](https://github.com/ngmisl/rattle-toolchain/releases/tag/rattle-3237c1496bb7).
+- `scripts/image` built a 1.55 GB image.
+- `scripts/rattle selftest` checked the standard library's theorem and ran the cat example, in 4 minutes.
+- `rattle new hello` and `rattle bazel run //:hello` printed `hello from Rattle`, in 4 minutes, and the
+  copy-out command above gave a static executable that runs outside the image.
 
-A real bootstrap, the image with a real compiler, and the template project have not been run yet. Reports
-of how a first run goes are welcome as issues.
+Before that, these files were written in a sandbox with 2 cores and 8 GB, where the scripts passed
+ShellCheck and their flow ran against stub images. Docker, Fedora and SELinux have not been tried yet.
+Reports are welcome as issues.
 
 ## License
 

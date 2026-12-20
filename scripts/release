@@ -1,0 +1,65 @@
+#!/bin/bash
+# release [OWNER/REPO]: makes the GitHub release rattle-<commit> at this checkout's commit, with the
+# compiler and its provenance from dist/ attached. Push the commit first. OWNER/REPO defaults to origin's.
+#
+# Needs curl, jq and a token in GITHUB_TOKEN, or a logged-in gh. Release full bootstraps only.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+binary="$here/dist/rattle-$short"
+provenance="$here/dist/provenance-$short.txt"
+[ -x "$binary" ] || error "dist/rattle-$short is missing. Run scripts/bootstrap first."
+[ -f "$provenance" ] || error "dist/provenance-$short.txt is missing. Run scripts/bootstrap first."
+if grep -q 'given compiler' "$provenance"; then
+  error "this compiler was rebuilt with --from. Release only a full bootstrap."
+fi
+grep -qx "sha256: $(sha256sum "$binary" | cut -d' ' -f1)" "$provenance" ||
+  error "dist/rattle-$short does not match the sha256 in its provenance"
+git -C "$here" diff --quiet HEAD -- versions.env || error "versions.env has changes. Commit and push them first."
+
+repo=${1:-$(git -C "$here" remote get-url origin |
+  sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$##')}
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || error "\"$repo\" is not OWNER/REPO"
+token=${GITHUB_TOKEN:-$(gh auth token 2> /dev/null || true)}
+[ -n "$token" ] || error "set GITHUB_TOKEN, or log in with gh auth login"
+commit=$(git -C "$here" rev-parse HEAD)
+tag=rattle-$short
+
+api() {
+  curl -fsS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$@"
+}
+status() {
+  curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.github.com/repos/$repo/$1"
+}
+
+code=$(status "commits/$commit")
+[ "$code" = 200 ] || error "GitHub answered $code for commit ${commit:0:12} in $repo. Push it first, or check the token."
+code=$(status "releases/tags/$tag")
+[ "$code" = 404 ] || error "GitHub answered $code for the release $tag in $repo, which should not exist yet"
+
+notes=$(cat << END
+The Rattle compiler for x86-64 Linux, bootstrapped from source at [anthropics/rattle@$short](${RATTLE_REPOSITORY%.git}/commit/$RATTLE_COMMIT).
+
+\`\`\`
+$(cat "$provenance")
+\`\`\`
+
+To build the toolchain image from it without the bootstrap, check out this tag, put both files in \`dist/\`, and run \`scripts/image\`.
+
+This is unofficial and not affiliated with Anthropic. Upstream describes Rattle as a research preview that is not maintained, not security audited, and not for deployment, and no theorem covers this executable. README.md says what to trust.
+END
+)
+
+# A draft until both files are up, so nobody sees a release without its compiler.
+release=$(jq -n --arg tag "$tag" --arg commit "$commit" --arg name "Rattle $short" --arg body "$notes" \
+  '{tag_name: $tag, target_commitish: $commit, name: $name, body: $body, draft: true}' |
+  api -X POST --data-binary @- "https://api.github.com/repos/$repo/releases")
+id=$(jq -r .id <<< "$release")
+for file in "$binary" "$provenance"; do
+  echo "Uploading $(basename "$file")"
+  api -X POST -H "Content-Type: application/octet-stream" -T "$file" \
+    "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$(basename "$file")" > /dev/null
+done
+url=$(api -X PATCH --data '{"draft": false}' "https://api.github.com/repos/$repo/releases/$id" | jq -r .html_url)
+echo "Released $url"
