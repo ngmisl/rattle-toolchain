@@ -1,0 +1,15 @@
+#!/bin/bash
+# image: builds the toolchain image from the compiler that scripts/bootstrap left in dist/.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+binary="dist/rattle-$short"
+[ -x "$here/$binary" ] || error "$binary is missing. Run scripts/bootstrap first."
+
+"$engine" build --target toolchain "${build_args[@]}" --build-arg "RATTLE_BINARY=$binary" \
+  -t "$image:$short" -t "$image:latest" -f "$here/Containerfile" "$here"
+
+"$engine" run --rm "$image:$short" bash -c \
+  'test -x /opt/rattle/rattle/build/rattle && cd /opt/rattle/rattle && bazel --version'
+echo "Built $image:$short and $image:latest. Next: scripts/rattle selftest"

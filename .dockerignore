@@ -1,0 +1,5 @@
+# Podman and Docker both read this. Only the compiler that scripts/bootstrap made goes in.
+.git
+out
+dist/*
+!dist/rattle-*

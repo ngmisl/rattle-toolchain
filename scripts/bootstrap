@@ -1,0 +1,61 @@
+#!/bin/bash
+# bootstrap [--from COMPILER]: builds the Rattle compiler from source, in a container.
+#
+# Takes four to six hours on 12 cores and 32 GiB of memory, and can be silent for an hour.
+# Run it in tmux or screen. The build folder stays in out/, and the compiler lands in dist/.
+#
+# --from COMPILER rebuilds with an existing compiler, in about 45 minutes. Upstream warns that the
+# result then rests on that compiler, and that no stage has a theorem. Keep it for local work, and
+# publish only full bootstraps.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+from=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from) from=$(realpath "${2:?--from needs a compiler}"); shift 2 ;;
+    -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) error "unknown argument $1" ;;
+  esac
+done
+[ -z "$from" ] || [ -x "$from" ] || error "$from is not an executable"
+
+"$here/scripts/preflight"
+
+out="$here/out/$short"
+mkdir -p "$out/build" "$out/given" "$here/dist"
+
+echo "Building the bootstrapper image for Rattle $short"
+"$engine" build --target bootstrapper "${build_args[@]}" -t "$image-bootstrapper:$short" \
+  -f "$here/Containerfile" "$here"
+
+run=(run --rm --name "rattle-bootstrap-$short"
+  -v "$out/build:/opt/rattle/rattle/build:Z"
+  -v rattle-cargo-registry:/opt/cargo/registry)
+command=(./bootstrap.sh)
+if [ -n "$from" ]; then
+  cp "$from" "$out/given/rattle"
+  run+=(-v "$out/given:/given:Z,ro")
+  command+=(/given/rattle)
+fi
+
+echo "Bootstrapping at $(date '+%F %T'). The log is $out/bootstrap.log"
+"$engine" "${run[@]}" "$image-bootstrapper:$short" "${command[@]}" 2>&1 | tee "$out/bootstrap.log"
+
+[ -x "$out/build/rattle" ] || error "the bootstrap ended without build/rattle. See $out/bootstrap.log"
+install -m 755 "$out/build/rattle" "$here/dist/rattle-$short"
+sha=$(sha256sum "$here/dist/rattle-$short" | cut -d' ' -f1)
+how="full bootstrap from source, the last two stages equal byte for byte"
+if [ -n "$from" ]; then
+  how="rebuilt with the given compiler $(sha256sum "$from" | cut -d' ' -f1), so no stage has a theorem"
+fi
+cat > "$here/dist/provenance-$short.txt" <<END
+rattle commit: $RATTLE_COMMIT
+built: $(date -u '+%FT%TZ') on $(nproc) cores, with $("$engine" --version)
+how: $how
+sha256: $sha
+END
+cat "$here/dist/provenance-$short.txt"
+echo "The stages take $(du -sh "$out/build" | cut -f1) in $out/build, which you can delete."
+echo "Next: scripts/image"

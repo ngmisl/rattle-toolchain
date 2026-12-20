@@ -1,0 +1,45 @@
+#!/bin/bash
+# preflight [use]: checks this machine for bootstrapping the compiler, or with `use`, for using it.
+# Fails only on what can't work. Warns about what may be slow or run out.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+need_gib=32 need_disk_gb=60 purpose="bootstrapping"
+if [ "${1:-}" = use ]; then
+  need_gib=16 need_disk_gb=15 purpose="using the toolchain"
+fi
+warnings=0
+warn() {
+  echo "warning: $*"
+  warnings=$((warnings + 1))
+}
+
+[ "$(uname -m)" = x86_64 ] || error "Rattle only runs on x86-64 Linux, and this is $(uname -m)"
+grep -qw avx2 /proc/cpuinfo || error "Rattle needs a CPU with AVX2, and this one has none"
+echo "ok: x86-64 with AVX2, $(nproc) cores"
+
+gib() { awk -v kib="$1" 'BEGIN { printf "%.1f", kib / 1048576 }'; }
+memory=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+swap=$(awk '/^SwapTotal:/ { print $2 }' /proc/meminfo)
+need=$((need_gib * 1048576))
+if [ "$memory" -ge "$need" ]; then
+  echo "ok: $(gib "$memory") GiB of memory"
+elif [ $((memory + swap)) -ge "$need" ]; then
+  warn "$(gib "$memory") GiB of memory and $(gib "$swap") GiB of swap. Upstream asks for $need_gib GiB for" \
+    "$purpose. It should get through, more slowly."
+else
+  warn "$(gib "$memory") GiB of memory and $(gib "$swap") GiB of swap, under the $need_gib GiB that upstream" \
+    "asks for $purpose. A machine sold as 32 GB has about 31 GiB. Add swap, as README.md says."
+fi
+
+mkdir -p "$here/out"
+free=$(df -Pk "$here/out" | awk 'NR == 2 { print int($4 / 1000000) }')
+if [ "$free" -ge "$need_disk_gb" ]; then
+  echo "ok: $free GB free here"
+else
+  warn "$free GB free here. Allow about $need_disk_gb GB for $purpose."
+fi
+
+echo "ok: $("$engine" --version)"
+[ "$warnings" -eq 0 ] || echo "$warnings warning(s). You can go on, at your own risk."

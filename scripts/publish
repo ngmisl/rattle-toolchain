@@ -1,0 +1,20 @@
+#!/bin/bash
+# publish NAME: pushes the toolchain image as NAME:<commit> and NAME:latest, for example
+#   scripts/publish ghcr.io/ngmisl/rattle-toolchain
+# Log in to the registry first, as in `podman login ghcr.io`. Publish full bootstraps only.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+name=${1:?usage: scripts/publish NAME, such as ghcr.io/you/rattle-toolchain}
+provenance="$here/dist/provenance-$short.txt"
+[ -f "$provenance" ] || error "$provenance is missing. Build with scripts/bootstrap and scripts/image."
+if grep -q 'given compiler' "$provenance"; then
+  error "this compiler was rebuilt with --from. Publish only a full bootstrap."
+fi
+
+for tag in "$short" latest; do
+  "$engine" tag "$image:$short" "$name:$tag"
+  "$engine" push "$name:$tag"
+done
+echo "Pushed $name:$short and $name:latest. Attach $provenance to the release notes."

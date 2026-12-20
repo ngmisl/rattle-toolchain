@@ -1,0 +1,18 @@
+#!/bin/bash
+# bump [COMMIT]: points versions.env at the newest commit on Rattle's main branch, or at COMMIT.
+# Then run scripts/bootstrap and scripts/image, and commit versions.env.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+new=${1:-$(git ls-remote "$RATTLE_REPOSITORY" refs/heads/main | cut -f1)}
+[[ "$new" =~ ^[0-9a-f]{40}$ ]] || error "\"$new\" is not a full commit id"
+if [ "$new" = "$RATTLE_COMMIT" ]; then
+  echo "Already at $RATTLE_COMMIT."
+  exit 0
+fi
+
+sed -i "s/^RATTLE_COMMIT=.*/RATTLE_COMMIT=$new/" "$here/versions.env"
+echo "RATTLE_COMMIT: $RATTLE_COMMIT -> $new"
+echo "Changes: ${RATTLE_REPOSITORY%.git}/compare/$RATTLE_COMMIT...$new"
+echo "Next: scripts/bootstrap, then scripts/image"

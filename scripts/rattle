@@ -1,0 +1,41 @@
+#!/bin/bash
+# rattle [COMMAND...]: runs a command in the toolchain image, in the current folder.
+#
+#   rattle                      a shell
+#   rattle selftest             proves Rattle's own cat example, and runs it
+#   rattle new NAME             makes a project from template/ in ./NAME
+#   rattle bazel run //:hello   anything else runs as it is
+#
+# Bazel's caches live in the volume rattle-cache, so only the first build checks the libraries.
+# RATTLE_IMAGE picks another image, such as one from a registry.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+tag=${RATTLE_IMAGE:-$image:latest}
+run=(run --rm -i -v rattle-cache:/root/.cache)
+if [ -t 0 ] && [ -t 1 ]; then
+  run+=(-t)
+fi
+
+case "${1:-}" in
+  -h|--help)
+    sed -n '2,11s/^# \{0,1\}//p' "$0"
+    ;;
+  new)
+    name=${2:?usage: rattle new NAME}
+    [ ! -e "$name" ] || error "$name already exists"
+    cp -R "$here/template" "$name"
+    echo "Made $name. Next: cd $name && rattle bazel run //:hello"
+    ;;
+  selftest)
+    exec "$engine" "${run[@]}" -w /opt/rattle/rattle "$tag" \
+      bash -c 'echo "hello from the selftest" | bazel run //tests/programs/cat'
+    ;;
+  "")
+    exec "$engine" "${run[@]}" -v "$PWD:/work:z" -w /work "$tag" bash
+    ;;
+  *)
+    exec "$engine" "${run[@]}" -v "$PWD:/work:z" -w /work "$tag" "$@"
+    ;;
+esac

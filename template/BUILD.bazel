@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Compiles src/main.rt into a Linux executable.
+rattle_binary(
+    name = "hello",
+    deps = ["@rattle//library/std"],
+)
