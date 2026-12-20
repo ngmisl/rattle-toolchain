@@ -56,10 +56,13 @@ release=$(jq -n --arg tag "$tag" --arg commit "$commit" --arg name "Rattle $shor
   '{tag_name: $tag, target_commitish: $commit, name: $name, body: $body, draft: true}' |
   api -X POST --data-binary @- "https://api.github.com/repos/$repo/releases")
 id=$(jq -r .id <<< "$release")
+# If an upload fails, the draft goes too, so that a rerun starts clean.
+trap 'api -X DELETE "https://api.github.com/repos/$repo/releases/$id" > /dev/null || true' EXIT
 for file in "$binary" "$provenance"; do
   echo "Uploading $(basename "$file")"
   api -X POST -H "Content-Type: application/octet-stream" -T "$file" \
     "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$(basename "$file")" > /dev/null
 done
 url=$(api -X PATCH --data '{"draft": false}' "https://api.github.com/repos/$repo/releases/$id" | jq -r .html_url)
+trap - EXIT
 echo "Released $url"
