@@ -45,7 +45,7 @@ The Rattle compiler for x86-64 Linux, bootstrapped from source at [anthropics/ra
 $(cat "$provenance")
 \`\`\`
 
-To build the toolchain image from it without the bootstrap, check out this tag, put both files in \`dist/\`, and run \`scripts/image\`.
+To build the toolchain image from it without the bootstrap, check out this tag, then run \`scripts/fetch\` and \`scripts/image\`.
 
 This is unofficial and not affiliated with Anthropic. Upstream describes Rattle as a research preview that is not maintained, not security audited, and not for deployment, and no theorem covers this executable. README.md says what to trust.
 END

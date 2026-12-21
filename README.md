@@ -37,6 +37,14 @@ To call `rattle` from anywhere, link it onto your `PATH`:
 ln -s "$PWD/scripts/rattle" ~/.local/bin/rattle
 ```
 
+To skip the bootstrap, use the compiler from this repository's releases instead. It needs 16 GiB, not 32:
+
+```sh
+scripts/fetch                          # downloads it into dist/ and checks it against its provenance
+scripts/image
+scripts/rattle selftest
+```
+
 ## A project of your own
 
 ```sh
@@ -98,7 +106,7 @@ scripts/release     # with GITHUB_TOKEN set, or gh logged in
 This makes the GitHub release `rattle-<commit>` at the current commit, with `dist/rattle-<commit>` and
 `dist/provenance-<commit>.txt` attached. It needs `curl` and `jq`, and like `scripts/publish` it refuses a
 compiler rebuilt with `--from`. Others can then skip the bootstrap without a registry: check out the tag,
-download both files into `dist/`, and run `scripts/image`.
+run `scripts/fetch` and `scripts/image`.
 
 ## What to trust
 
@@ -139,6 +147,7 @@ download both files into `dist/`, and run `scripts/image`.
 | `versions.env` | The pinned versions |
 | `scripts/preflight` | Checks the machine |
 | `scripts/bootstrap` | Builds the compiler into `dist/`, keeping the build in `out/` |
+| `scripts/fetch` | Downloads a released compiler into `dist/`, in place of a bootstrap |
 | `scripts/image` | Builds the toolchain image |
 | `scripts/rattle` | Runs commands in the image, and makes projects |
 | `scripts/bump` | Moves to upstream's newest commit |

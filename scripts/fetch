@@ -1,0 +1,41 @@
+#!/bin/bash
+# fetch [OWNER/REPO]: downloads the released compiler for the commit in versions.env into dist/, so that
+# scripts/image can run without a bootstrap. OWNER/REPO is where the release is, ngmisl/rattle-toolchain
+# by default.
+#
+# It checks that the provenance names this commit and matches the compiler's SHA-256. Both come from the
+# same release, so this catches a broken download, not a forged release. Compare the printed SHA-256 with
+# an independent bootstrap, or run scripts/bootstrap yourself.
+
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(realpath "$0")")/common.sh"
+
+repo=${1:-ngmisl/rattle-toolchain}
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || error "\"$repo\" is not OWNER/REPO"
+tag=rattle-$short
+binary="$here/dist/rattle-$short"
+provenance="$here/dist/provenance-$short.txt"
+mkdir -p "$here/dist"
+
+for file in "$binary" "$provenance"; do
+  name=$(basename "$file")
+  echo "Downloading $name"
+  curl -fL --proto '=https' -o "$file.part" "https://github.com/$repo/releases/download/$tag/$name" ||
+    error "no $name in the release $tag of $repo. Is there a release for this commit?"
+  mv "$file.part" "$file"
+done
+
+grep -qx "rattle commit: $RATTLE_COMMIT" "$provenance" ||
+  error "the provenance is not for $RATTLE_COMMIT"
+if grep -q 'given compiler' "$provenance"; then
+  error "this compiler was rebuilt with --from, so it is no full bootstrap"
+fi
+sha=$(sha256sum "$binary" | cut -d' ' -f1)
+if ! grep -qx "sha256: $sha" "$provenance"; then
+  rm -f "$binary"
+  error "the compiler does not match the SHA-256 in its provenance, so it was deleted"
+fi
+chmod 755 "$binary"
+
+cat "$provenance"
+echo "Fetched dist/rattle-$short, SHA-256 $sha. Next: scripts/image"
